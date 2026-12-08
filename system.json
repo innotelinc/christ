@@ -61,6 +61,19 @@
       "docs": "apps/telno/README.md"
     },
     {
+      "id": "estate-console",
+      "name": "Estate console",
+      "dir": "apps/console",
+      "layer": "voiceops",
+      "role": "The operator's console for the estate: numbers, people, records, mail and messages in one place, with the switch's routing beside them. Telno owns the inventory; the console is where a person edits it.",
+      "contributes": ["the operator's view", "routing edits", "the shell telno and opensms open in"],
+      "interface": "estate-console",
+      "urlEnv": "ESTATE_CONSOLE_URL",
+      "defaultUrl": "http://127.0.0.1:8000",
+      "healthPath": "/",
+      "docs": "apps/console/README.md"
+    },
+    {
       "id": "capstone",
       "name": "Capstone",
       "dir": "apps/capstone",

@@ -102,6 +102,9 @@ services:
       ONTRAK_URL: ${ONTRAK_URL:-}
       WEBMAIL_URL: ${WEBMAIL_URL:-}
       OPENSMS_URL: ${OPENSMS_URL:-}
+      # The console runs in this compose under the console profile; its
+      # service name is the default so the board shows it up, not absent.
+      ESTATE_CONSOLE_URL: ${ESTATE_CONSOLE_URL:-http://console:8080}
     ports:
       - "${CHRIST_PORT:-8001}:8001"
     healthcheck:
