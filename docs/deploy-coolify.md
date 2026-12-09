@@ -25,8 +25,25 @@ kept as a record of the old layout only - it carries a RETIRED header, and runni
 | Application `christ-grist` | `tgaawj87sjzruwqjmhmqjshv` - `gristlabs/grist:latest` |
 
 n8n stays on the pinned `2.43.5` for the reason the compose file gave: that image
-carries the migrations for the database it was holding. grist still floats on
-`latest` exactly as it did before.
+carries the migrations for the database it was holding. grist was pinned to
+`1.7.23` on 2026-12-09 - the exact version `latest` resolved to at the time, so the
+pin cannot walk the database schema forward on a redeploy the way a floating tag
+would.
+
+## Healthchecks
+
+All three apps carry a healthcheck, so the panel reports `running:healthy` instead
+of `running:unknown`:
+
+| App | Path | Port |
+| --- | --- | --- |
+| `christ-merged` | `/healthz` | 8001 |
+| `christ-n8n` | `/healthz` | 5678 |
+| `christ-grist` | `/status` | 8484 |
+
+GET, expecting 200, every 30s with a 10s timeout, 3 retries and a 60s start period.
+Nothing on 8088/7454/8090 is used as the probe because 8001 in the merged image is
+the door in front of them.
 
 ## Ports
 
@@ -65,6 +82,41 @@ the rollback copy, alongside tarballs of both in `/root/backups/` on i2
 (`christ_n8n-data-20261209T004211Z.tar.gz` 605K, `christ_grist-data-20261209T004211Z.tar.gz` 2.0M).
 They carry the n8n `database.sqlite` (workflow `Interview Grader`) and grist's
 `home.sqlite3` plus its one document.
+
+## The host paths are the data again
+
+Coolify's API will not create bind mounts for an application (it rejects
+`type: bind` and any `host_path`), which left the merged stack reading its state
+out of a docker-managed volume while `/opt/christ-merged/*` quietly went stale.
+Fixed at the filesystem level instead: each host path is bind-mounted **onto**
+the volume directory, so both names resolve to the same files.
+
+```
+/opt/christ-merged/data          -> /var/lib/docker/volumes/jnjnauacztpuvmmpzhy2hq9f-data/_data
+/opt/christ-merged/cantus        -> /var/lib/docker/volumes/jnjnauacztpuvmmpzhy2hq9f-cantus/_data
+/opt/christ-merged/state/estate  -> /var/lib/docker/volumes/jnjnauacztpuvmmpzhy2hq9f-estate/_data
+```
+
+`/opt/christ-merged/state/gateway` is now a symlink to `../data/gateway` (that
+directory was empty before the move too, so nothing was lost by nesting it back
+under `/data`).
+
+The three binds are in `/etc/fstab` as `bind,nofail`, so a reboot comes back with
+the host paths still authoritative. Writing to a host path and reading it inside
+the container is the check:
+
+```
+echo probe > /opt/christ-merged/data/.bind-probe
+docker exec <merged container> cat /data/.bind-probe
+```
+
+Survives a Coolify redeploy: the app remounts the same volumes, which are still
+the bind targets. What would break it is deleting and re-adding the storage in the
+panel (new volume, empty directory) - recreate the bind after doing that.
+
+The pre-move host copies are kept beside the live paths as `data.bak-<ts>`,
+`cantus.bak-<ts>` and `state/estate.bak-<ts>` (the data one is 1.1G and safe to
+prune once nobody wants the pre-Coolify state).
 
 Environment comes from the app's variables in Coolify (24 of them, copied from
 `/opt/christ-merged/christ.env`), plus the two the board needs to see its
