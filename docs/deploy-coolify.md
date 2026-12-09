@@ -77,9 +77,11 @@ old paths so accounts and routes survived the move:
 | `7bbpy53xaapdwaequi2yhema-n8n-data` | `/home/node/.n8n` | volume `christ_n8n-data` |
 | `tgaawj87sjzruwqjmhmqjshv-grist-data` | `/persist` | volume `christ_grist-data` |
 
-The two old volumes `christ_n8n-data` and `christ_grist-data` were left in place as
-the rollback copy, alongside tarballs of both in `/root/backups/` on i2
-(`christ_n8n-data-20261209T004211Z.tar.gz` 605K, `christ_grist-data-20261209T004211Z.tar.gz` 2.0M).
+The two old volumes `christ_n8n-data` and `christ_grist-data` were kept as the
+rollback copy until the migration was verified, then removed; the rollback now
+rests on tarballs of both in `/root/backups/` on i2
+(`christ_n8n-data-20261209T004211Z.tar.gz` 605K, `christ_grist-data-20261209T004211Z.tar.gz` 2.0M,
+both `gzip -t` clean).
 They carry the n8n `database.sqlite` (workflow `Interview Grader`) and grist's
 `home.sqlite3` plus its one document.
 
@@ -101,9 +103,23 @@ the volume directory, so both names resolve to the same files.
 directory was empty before the move too, so nothing was lost by nesting it back
 under `/data`).
 
-The three binds are in `/etc/fstab` as `bind,nofail`, so a reboot comes back with
-the host paths still authoritative. Writing to a host path and reading it inside
-the container is the check:
+The three binds are in `/etc/fstab` as `bind,nofail` (lines 15-17),
+`x-systemd.requires-mounts-for=/var/lib/docker/volumes` for ordering, so a reboot
+comes back with the host paths still authoritative. Systemd turns those lines into
+generated `.mount` units wanted by `local-fs.target`, i.e. mounted before
+dockerd starts:
+
+```
+findmnt -no FSROOT -T /var/lib/docker/volumes/jnjnauacztpuvmmpzhy2hq9f-data/_data
+# /opt/christ-merged/data
+systemctl list-dependencies local-fs.target | grep jnjn     # 3 .mount units
+findmnt --verify                                            # 0 parse errors, 0 errors
+```
+
+`stat -c '%d %i'` on source and target returns the same device and inode, which is
+the cheap proof they are one directory (`mount` prints only the device for a bind,
+so grepping `mount` for the host path shows nothing - use `findmnt`). Writing to a
+host path and reading it inside the container is the functional check:
 
 ```
 echo probe > /opt/christ-merged/data/.bind-probe
@@ -114,9 +130,11 @@ Survives a Coolify redeploy: the app remounts the same volumes, which are still
 the bind targets. What would break it is deleting and re-adding the storage in the
 panel (new volume, empty directory) - recreate the bind after doing that.
 
-The pre-move host copies are kept beside the live paths as `data.bak-<ts>`,
-`cantus.bak-<ts>` and `state/estate.bak-<ts>` (the data one is 1.1G and safe to
-prune once nobody wants the pre-Coolify state).
+The 1.1G pre-move `data.bak-<ts>` copy has been pruned (it duplicated the live
+bind target inode for inode); the small `cantus.bak-<ts>` / `state/estate` copies
+remain beside the live paths. If the panel storage is ever deleted and re-added,
+the new volume directory needs a fresh `mount --bind` and an fstab line - check
+with the `stat`/`findmnt` pair above after any such change.
 
 Environment comes from the app's variables in Coolify (24 of them, copied from
 `/opt/christ-merged/christ.env`), plus the two the board needs to see its
